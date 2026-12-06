@@ -108,10 +108,6 @@ export function reconstructRowsFromTokens(
       columns.push(currentColumn.join(' ').trim());
 
       const text = columns.join(' ').replace(/\s+/g, ' ').trim();
-      if (!text) {
-        continue;
-      }
-
       reconstructed.push({
         page,
         y: average(row.map((entry) => entry.bbox.y + entry.bbox.height / 2)),
@@ -125,9 +121,5 @@ export function reconstructRowsFromTokens(
 }
 
 function average(values: number[]): number {
-  if (values.length === 0) {
-    return 0;
-  }
-
   return values.reduce((total, value) => total + value, 0) / values.length;
 }

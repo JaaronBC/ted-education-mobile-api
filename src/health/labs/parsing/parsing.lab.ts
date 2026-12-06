@@ -26,6 +26,12 @@ type ParsedLine = {
 type CandidateContext = {
   line: ParsedLine;
   combinedText: string;
+  aliasMatch: AliasMatch;
+};
+
+type AliasMatch = {
+  index: number;
+  match: string;
 };
 
 type ParsedValue = {
@@ -109,7 +115,8 @@ function findMeasurementCandidates(
 
   for (let index = 0; index < parsedLines.length; index++) {
     const line = parsedLines[index];
-    if (!aliases.some((alias) => alias.test(line.text))) {
+    const aliasMatch = findAliasMatch(line.text, aliases);
+    if (!aliasMatch) {
       continue;
     }
 
@@ -130,6 +137,7 @@ function findMeasurementCandidates(
       combinedText: shouldCombineWithNext
         ? `${line.text} ${nextLine.text}`
         : line.text,
+      aliasMatch,
     });
   }
 
@@ -182,13 +190,13 @@ function parseMeasurementCandidate(
   const lineToParse = context.combinedText;
   const hasAmbiguousLeadingValue = hasAmbiguousValue(
     lineToParse,
-    definition.aliases,
+    context.aliasMatch,
   );
   const rangeCandidates = collectReferenceRangeCandidates(lineToParse);
 
   const parsedValue = hasAmbiguousLeadingValue
     ? null
-    : parseMeasurementValue(lineToParse, definition.aliases, rangeCandidates);
+    : parseMeasurementValue(lineToParse, context.aliasMatch, rangeCandidates);
   const unit = parseMeasurementUnit(lineToParse, definition.unitPattern, {
     valueIndex: parsedValue?.index,
     rangeCandidates,
@@ -291,15 +299,10 @@ function isTotalHormoneRow(
 
 function parseMeasurementValue(
   text: string,
-  aliases: RegExp[],
+  aliasMatch: AliasMatch,
   rangeCandidates: Array<{ index: number; end: number }>,
 ): ParsedValue | null {
-  if (hasInequalityValue(text, aliases)) {
-    return null;
-  }
-
-  const aliasMatch = findAliasMatch(text, aliases);
-  if (!aliasMatch) {
+  if (hasInequalityValue(text, aliasMatch)) {
     return null;
   }
 
@@ -312,14 +315,7 @@ function parseMeasurementValue(
   for (const match of numberMatches) {
     const raw = match[0];
     const value = Number(raw);
-    if (!Number.isFinite(value)) {
-      continue;
-    }
-
     const indexWithinAfterAlias = match.index;
-    if (indexWithinAfterAlias === undefined) {
-      continue;
-    }
 
     const index = afterAliasStart + indexWithinAfterAlias;
 
@@ -354,27 +350,15 @@ function isWithinReferenceRangeSpan(
   );
 }
 
-function hasInequalityValue(text: string, aliases: RegExp[]): boolean {
-  return aliases.some((alias) => {
-    const matched = alias.exec(text);
-    if (!matched || typeof matched.index !== 'number') {
-      return false;
-    }
-
-    const after = text.slice(
-      matched.index + matched[0].length,
-      matched.index + matched[0].length + 24,
-    );
-    return /^\s*[:=]?\s*(?:<|>|≤|≥)/.test(after);
-  });
+function hasInequalityValue(text: string, aliasMatch: AliasMatch): boolean {
+  const after = text.slice(
+    aliasMatch.index + aliasMatch.match.length,
+    aliasMatch.index + aliasMatch.match.length + 24,
+  );
+  return /^\s*[:=]?\s*(?:<|>|≤|≥)/.test(after);
 }
 
-function hasAmbiguousValue(text: string, aliases: RegExp[]): boolean {
-  const aliasMatch = findAliasMatch(text, aliases);
-  if (!aliasMatch) {
-    return false;
-  }
-
+function hasAmbiguousValue(text: string, aliasMatch: AliasMatch): boolean {
   const afterAlias = text.slice(
     aliasMatch.index + aliasMatch.match.length,
     aliasMatch.index + aliasMatch.match.length + 32,
@@ -390,7 +374,7 @@ function hasAmbiguousValue(text: string, aliases: RegExp[]): boolean {
 function findAliasMatch(
   text: string,
   aliases: RegExp[],
-): { index: number; match: string } | null {
+): AliasMatch | null {
   for (const alias of aliases) {
     const match = alias.exec(text);
     if (match && typeof match.index === 'number') {

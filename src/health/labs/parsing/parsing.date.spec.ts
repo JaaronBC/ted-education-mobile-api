@@ -150,4 +150,45 @@ describe('parsing.date', () => {
 
     expect(collectedAt).toBe('1851-03-09');
   });
+
+  it('returns null when one collection segment includes mixed-format conflicting dates', () => {
+    const collectedAt = parseCollectedAt([
+      'Collection date: Oct 7 2026 and 2026-10-08',
+      'TSH 2.1 uIU/mL',
+    ]);
+
+    expect(collectedAt).toBeNull();
+  });
+
+  it.each([
+    ['jan', 1],
+    ['january', 1],
+    ['feb', 2],
+    ['february', 2],
+    ['mar', 3],
+    ['march', 3],
+    ['apr', 4],
+    ['april', 4],
+    ['may', 5],
+    ['jun', 6],
+    ['june', 6],
+    ['jul', 7],
+    ['july', 7],
+    ['aug', 8],
+    ['august', 8],
+    ['sep', 9],
+    ['sept', 9],
+    ['september', 9],
+    ['oct', 10],
+    ['october', 10],
+    ['nov', 11],
+    ['november', 11],
+    ['dec', 12],
+    ['december', 12],
+  ])('supports month token "%s" for month-first and day-first date parsing', (token, month) => {
+    const expected = `2026-${String(month).padStart(2, '0')}-07`;
+
+    expect(parseCollectedAt([`Collection date: ${token} 7 2026`])).toBe(expected);
+    expect(parseCollectedAt([`Date drawn: 7 ${token} 2026`])).toBe(expected);
+  });
 });

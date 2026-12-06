@@ -11,6 +11,21 @@ type ParsedDateEvidence = {
   hasAmbiguousDate: boolean;
 };
 
+const MONTH_NAME_GROUPS: readonly (readonly string[])[] = [
+  ['jan', 'january'],
+  ['feb', 'february'],
+  ['mar', 'march'],
+  ['apr', 'april'],
+  ['may'],
+  ['jun', 'june'],
+  ['jul', 'july'],
+  ['aug', 'august'],
+  ['sep', 'sept', 'september'],
+  ['oct', 'october'],
+  ['nov', 'november'],
+  ['dec', 'december'],
+];
+
 const MONTH_NAMES =
   'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec';
 
@@ -110,10 +125,6 @@ function findDateLabelMatches(line: string): DateLabelMatch[] {
 
   for (const match of line.matchAll(COLLECTION_LABEL_PATTERN)) {
     const start = match.index;
-    if (start === undefined) {
-      continue;
-    }
-
     matches.push({
       kind: 'collection',
       start,
@@ -123,10 +134,6 @@ function findDateLabelMatches(line: string): DateLabelMatch[] {
 
   for (const match of line.matchAll(OTHER_DATE_LABEL_PATTERN)) {
     const start = match.index;
-    if (start === undefined) {
-      continue;
-    }
-
     matches.push({
       kind: 'other',
       start,
@@ -195,10 +202,6 @@ function collectDateEvidence(line: string): ParsedDateEvidence {
     const day = Number(match[2]);
     const year = Number(match[3]);
 
-    if (month === null) {
-      continue;
-    }
-
     const normalized = normalizeDateParts(year, month, day);
     if (normalized) {
       uniqueDates.add(normalized);
@@ -209,10 +212,6 @@ function collectDateEvidence(line: string): ParsedDateEvidence {
     const day = Number(match[1]);
     const month = monthNameToNumber(match[2]);
     const year = Number(match[3]);
-
-    if (month === null) {
-      continue;
-    }
 
     const normalized = normalizeDateParts(year, month, day);
     if (normalized) {
@@ -235,40 +234,19 @@ function getSingleDate(uniqueDates: Set<string>): string | null {
     return null;
   }
 
-  const first = uniqueDates.values().next();
-  return first.done ? null : first.value;
+  let date: string | null = null;
+  for (const singleDate of uniqueDates) {
+    date = singleDate;
+  }
+
+  return date;
 }
 
-function monthNameToNumber(value: string): number | null {
+function monthNameToNumber(value: string): number {
   const normalized = value.toLowerCase();
-  const lookup: Record<string, number> = {
-    jan: 1,
-    january: 1,
-    feb: 2,
-    february: 2,
-    mar: 3,
-    march: 3,
-    apr: 4,
-    april: 4,
-    may: 5,
-    jun: 6,
-    june: 6,
-    jul: 7,
-    july: 7,
-    aug: 8,
-    august: 8,
-    sep: 9,
-    sept: 9,
-    september: 9,
-    oct: 10,
-    october: 10,
-    nov: 11,
-    november: 11,
-    dec: 12,
-    december: 12,
-  };
-
-  return lookup[normalized] ?? null;
+  return MONTH_NAME_GROUPS.findIndex((monthTokens) =>
+    monthTokens.includes(normalized),
+  ) + 1;
 }
 
 function normalizeDateParts(
@@ -276,14 +254,6 @@ function normalizeDateParts(
   month: number,
   day: number,
 ): string | null {
-  if (
-    !Number.isInteger(year) ||
-    !Number.isInteger(month) ||
-    !Number.isInteger(day)
-  ) {
-    return null;
-  }
-
   const candidate = new Date(Date.UTC(year, month - 1, day));
   if (
     candidate.getUTCFullYear() !== year ||

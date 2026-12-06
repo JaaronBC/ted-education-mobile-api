@@ -391,6 +391,21 @@ describe('parsing.lab', () => {
     });
   });
 
+  it('preserves alias-priority value extraction when continuation text is combined', () => {
+    const report = parseLabReportText(
+      [
+        'Free Thyroxine 2026 (FT4) Reference Range',
+        '1.2 ng/dL 0.8-1.8',
+      ].join('\n'),
+    );
+
+    expect(report.measurements.freeT4).toEqual({
+      value: 1.2,
+      unit: 'ng/dL',
+      referenceRange: { low: 0.8, high: 1.8 },
+    });
+  });
+
   it('uses reconstructed token rows before fallback text when tokens are present', () => {
     const report = parseLabReportDocument({
       tokens: [

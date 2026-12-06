@@ -31,10 +31,6 @@ export function parseReferenceRange(
     pool.find((range) => range.low !== undefined && range.high !== undefined) ??
     pool[0];
 
-  if (!selected) {
-    return undefined;
-  }
-
   return {
     ...(selected.low !== undefined ? { low: selected.low } : {}),
     ...(selected.high !== undefined ? { high: selected.high } : {}),
@@ -60,9 +56,6 @@ export function collectReferenceRangeCandidates(
   const twoSidedPattern = /(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/gi;
   for (const match of text.matchAll(twoSidedPattern)) {
     const index = match.index;
-    if (index === undefined) {
-      continue;
-    }
 
     const low = Number(match[1]);
     const high = Number(match[2]);
@@ -86,9 +79,6 @@ export function collectReferenceRangeCandidates(
   const upperPattern = /(?:<=|<|≤)\s*(\d+(?:\.\d+)?)/gi;
   for (const match of text.matchAll(upperPattern)) {
     const index = match.index;
-    if (index === undefined) {
-      continue;
-    }
 
     if (!hasReferenceCueBefore(text, index)) {
       continue;
@@ -110,9 +100,6 @@ export function collectReferenceRangeCandidates(
   const lowerPattern = /(?:>=|>|≥)\s*(\d+(?:\.\d+)?)/gi;
   for (const match of text.matchAll(lowerPattern)) {
     const index = match.index;
-    if (index === undefined) {
-      continue;
-    }
 
     if (!hasReferenceCueBefore(text, index)) {
       continue;
