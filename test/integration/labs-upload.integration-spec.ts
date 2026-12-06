@@ -1,9 +1,11 @@
 import { InternalServerErrorException, Logger } from '@nestjs/common';
 import { createCanvas } from '@napi-rs/canvas';
-import { existsSync, readdirSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { dirname, join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LABS_UPLOAD_MIME_TYPE } from '../../src/health/labs/labs.constants';
 import { LabsService } from '../../src/health/labs/labs.service';
@@ -15,6 +17,8 @@ type PdfObject = {
 };
 
 const OCR_CACHE_PATH = join(tmpdir(), 'ted-labs-tesseract-cache');
+const EXPECTED_ENG_TRAINEDDATA_SHA256 =
+  '5dc5d8d640a212c9d6184921ba103b186f50e0fed9ee716c53e6b312b400d747';
 
 function makeUploadFile(
   buffer: Buffer,
@@ -220,32 +224,108 @@ async function buildScannedLabPdf(text: string): Promise<Buffer> {
   return buildImagePdf(jpeg, width, height);
 }
 
-function hasLocalDeterministicOcrLanguageData(): boolean {
-  if (!existsSync(OCR_CACHE_PATH)) {
-    return false;
+async function ensureDeterministicOcrLanguageData(): Promise<void> {
+  let dependencyPackageJsonPath: string;
+  try {
+    dependencyPackageJsonPath = require.resolve('@tesseract.js-data/eng/package.json');
+  } catch {
+    throw new Error(
+      'Missing required dev dependency: @tesseract.js-data/eng@1.0.0',
+    );
   }
 
-  const queue = [OCR_CACHE_PATH];
-  while (queue.length > 0) {
-    const current = queue.pop() as string;
-    const entries = readdirSync(current, {
-      withFileTypes: true,
-    });
+  const dependencyDir = dirname(dependencyPackageJsonPath);
+  const sourceGzipPath = join(
+    dependencyDir,
+    '4.0.0_best_int',
+    'eng.traineddata.gz',
+  );
 
-    for (const entry of entries) {
-      const full = join(current, entry.name);
-      if (entry.isDirectory()) {
-        queue.push(full);
-        continue;
-      }
+  let sourceGzip: Buffer;
+  try {
+    sourceGzip = await readFile(sourceGzipPath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    throw new Error(
+      `Missing required OCR language resource: ${sourceGzipPath}${code ? ` (${code})` : ''}`,
+    );
+  }
 
-      if (/\beng(?:\.traineddata)?(?:\.gz)?\b/i.test(entry.name)) {
-        return true;
-      }
+  let decompressed: Buffer;
+  try {
+    decompressed = gunzipSync(sourceGzip);
+  } catch (error) {
+    throw new Error(
+      `Invalid OCR language resource archive at ${sourceGzipPath}: ${(error as Error).message}`,
+    );
+  }
+
+  const sourceHash = createHash('sha256')
+    .update(decompressed)
+    .digest('hex');
+  if (sourceHash !== EXPECTED_ENG_TRAINEDDATA_SHA256) {
+    throw new Error(
+      `Invalid OCR language resource checksum: expected ${EXPECTED_ENG_TRAINEDDATA_SHA256}, received ${sourceHash}`,
+    );
+  }
+
+  await mkdir(OCR_CACHE_PATH, {
+    recursive: true,
+  });
+
+  const targetPath = join(OCR_CACHE_PATH, 'eng.traineddata');
+
+  try {
+    const current = await readFile(targetPath);
+    const currentHash = createHash('sha256').update(current).digest('hex');
+    if (currentHash === EXPECTED_ENG_TRAINEDDATA_SHA256) {
+      return;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
     }
   }
 
-  return false;
+  const tempPath = join(
+    OCR_CACHE_PATH,
+    `.eng.traineddata.${randomUUID()}.tmp`,
+  );
+
+  try {
+    await writeFile(tempPath, decompressed);
+
+    try {
+      await rename(tempPath, targetPath);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'ENOTEMPTY') {
+        throw error;
+      }
+
+      const current = await readFile(targetPath);
+      const currentHash = createHash('sha256').update(current).digest('hex');
+      if (currentHash !== EXPECTED_ENG_TRAINEDDATA_SHA256) {
+        throw new Error(
+          `Unable to install deterministic OCR cache atomically at ${targetPath}; existing cache is invalid (${currentHash})`,
+        );
+      }
+
+      return;
+    }
+
+    const installed = await readFile(targetPath);
+    const installedHash = createHash('sha256').update(installed).digest('hex');
+    if (installedHash !== EXPECTED_ENG_TRAINEDDATA_SHA256) {
+      throw new Error(
+        `OCR cache verification failed: expected ${EXPECTED_ENG_TRAINEDDATA_SHA256}, received ${installedHash}`,
+      );
+    }
+  } finally {
+    await rm(tempPath, {
+      force: true,
+    });
+  }
 }
 
 describe('Labs PDF processing (integration)', () => {
@@ -390,27 +470,31 @@ describe('Labs PDF processing (integration)', () => {
     });
   });
 
-  it('runs real OCR extraction on scanned synthetic PDFs when local eng resources are already present', async () => {
-    expect(hasLocalDeterministicOcrLanguageData()).toBe(true);
-
-    const pdf = await buildScannedLabPdf('TSH 2.10 mIU/L');
-
-    const response = await service.uploadLabPdf(
-      makeUploadFile(pdf, 'scan-real-ocr.pdf'),
-    );
-
-    expect(response.collectedAt).toBe('2026-02-20');
-    expect(response.measurements.tsh).toEqual({
-      value: 2.1,
-      unit: 'mIU/L',
-      referenceRange: { low: 0.4, high: 4.5 },
+  describe('deterministic real OCR extraction', () => {
+    beforeAll(async () => {
+      await ensureDeterministicOcrLanguageData();
     });
-    expect(response.measurements.freeT4).toBeNull();
-    expect(response.measurements.freeT3).toBeNull();
-    expect(response.measurements.trab).toBeNull();
-    expect(response.measurements.tsi).toBeNull();
-    expect(response.measurements.tpo).toBeNull();
-    expect(response.measurements.selenium).toBeNull();
+
+    it('runs real OCR extraction on scanned synthetic PDFs using dependency-provided deterministic English resources', async () => {
+      const pdf = await buildScannedLabPdf('TSH 2.10 mIU/L');
+
+      const response = await service.uploadLabPdf(
+        makeUploadFile(pdf, 'scan-real-ocr.pdf'),
+      );
+
+      expect(response.collectedAt).toBe('2026-02-20');
+      expect(response.measurements.tsh).toEqual({
+        value: 2.1,
+        unit: 'mIU/L',
+        referenceRange: { low: 0.4, high: 4.5 },
+      });
+      expect(response.measurements.freeT4).toBeNull();
+      expect(response.measurements.freeT3).toBeNull();
+      expect(response.measurements.trab).toBeNull();
+      expect(response.measurements.tsi).toBeNull();
+      expect(response.measurements.tpo).toBeNull();
+      expect(response.measurements.selenium).toBeNull();
+    });
   });
 
   it('maps empty PDF content to BadRequestException', async () => {
