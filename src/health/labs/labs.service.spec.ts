@@ -60,7 +60,9 @@ describe('LabsService (unit)', () => {
     const file = makeFile({ size: 4096, originalname: 'thyroid-panel.pdf' });
     const digital = {
       text: 'TSH 2.1 uIU/mL\nFT4 1.2 ng/dL\nCollected 2026-03-10',
-      tokens: [{ text: 'TSH', page: 1, bbox: { x: 1, y: 1, width: 1, height: 1 } }],
+      tokens: [
+        { text: 'TSH', page: 1, bbox: { x: 1, y: 1, width: 1, height: 1 } },
+      ],
     };
     const parsed = {
       collectedAt: '2026-03-10T00:00:00.000Z',
@@ -121,7 +123,9 @@ describe('LabsService (unit)', () => {
     const digital = { text: 'too short', tokens: [] };
     const ocr = {
       text: 'OCR recovered meaningful thyroid panel text',
-      tokens: [{ text: 'Free T4', page: 1, bbox: { x: 1, y: 2, width: 3, height: 4 } }],
+      tokens: [
+        { text: 'Free T4', page: 1, bbox: { x: 1, y: 2, width: 3, height: 4 } },
+      ],
     };
 
     extractPdfDocumentDigitalMock.mockResolvedValue(digital);
@@ -136,7 +140,9 @@ describe('LabsService (unit)', () => {
     expect(extractPdfDocumentDigitalMock).toHaveBeenCalledWith(file.buffer);
     expect(extractPdfDocumentWithOcrMock).toHaveBeenCalledTimes(1);
     expect(extractPdfDocumentWithOcrMock.mock.calls[0][0]).toBe(file.buffer);
-    expect(extractPdfDocumentWithOcrMock.mock.calls[0][1]).toBeInstanceOf(Logger);
+    expect(extractPdfDocumentWithOcrMock.mock.calls[0][1]).toBeInstanceOf(
+      Logger,
+    );
     expect(parseLabReportDocumentMock).toHaveBeenCalledWith({
       tokens: ocr.tokens,
       fallbackText: ocr.text,
@@ -211,13 +217,13 @@ describe('LabsService (unit)', () => {
   });
 
   it('rejects when file is missing and does not trigger extraction or parsing', async () => {
-    await expect(service.uploadLabPdf(undefined as unknown as Express.Multer.File)).rejects.toThrow(
-      BadRequestException,
-    );
+    await expect(
+      service.uploadLabPdf(undefined as unknown as Express.Multer.File),
+    ).rejects.toThrow(BadRequestException);
 
-    await expect(service.uploadLabPdf(undefined as unknown as Express.Multer.File)).rejects.toThrow(
-      'No file buffer received',
-    );
+    await expect(
+      service.uploadLabPdf(undefined as unknown as Express.Multer.File),
+    ).rejects.toThrow('No file buffer received');
 
     expect(extractPdfDocumentDigitalMock).not.toHaveBeenCalled();
     expect(extractPdfDocumentWithOcrMock).not.toHaveBeenCalled();
@@ -227,7 +233,9 @@ describe('LabsService (unit)', () => {
   it('rejects when file buffer is missing and does not trigger extraction or parsing', async () => {
     const file = makeFile({ buffer: undefined as unknown as Buffer });
 
-    await expect(service.uploadLabPdf(file)).rejects.toThrow(BadRequestException);
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      BadRequestException,
+    );
 
     expect(extractPdfDocumentDigitalMock).not.toHaveBeenCalled();
     expect(extractPdfDocumentWithOcrMock).not.toHaveBeenCalled();
@@ -237,8 +245,12 @@ describe('LabsService (unit)', () => {
   it('rejects unsupported file types and does not trigger extraction or parsing', async () => {
     const file = makeFile({ mimetype: 'image/png' });
 
-    await expect(service.uploadLabPdf(file)).rejects.toThrow(BadRequestException);
-    await expect(service.uploadLabPdf(file)).rejects.toThrow('Only PDF files are allowed');
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      'Only PDF files are allowed',
+    );
 
     expect(extractPdfDocumentDigitalMock).not.toHaveBeenCalled();
     expect(extractPdfDocumentWithOcrMock).not.toHaveBeenCalled();
@@ -248,8 +260,12 @@ describe('LabsService (unit)', () => {
   it('rejects oversized files and does not trigger extraction or parsing', async () => {
     const file = makeFile({ size: LABS_MAX_PDF_BYTES + 1 });
 
-    await expect(service.uploadLabPdf(file)).rejects.toThrow(BadRequestException);
-    await expect(service.uploadLabPdf(file)).rejects.toThrow('PDF too large. Max allowed: 10MB');
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      'PDF too large. Max allowed: 10MB',
+    );
 
     expect(extractPdfDocumentDigitalMock).not.toHaveBeenCalled();
     expect(extractPdfDocumentWithOcrMock).not.toHaveBeenCalled();
@@ -269,7 +285,9 @@ describe('LabsService (unit)', () => {
     await expect(service.uploadLabPdf(file)).rejects.toThrow(
       InternalServerErrorException,
     );
-    await expect(service.uploadLabPdf(file)).rejects.toThrow('Failed to process PDF');
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      'Failed to process PDF',
+    );
 
     expect(errorSpy).toHaveBeenCalled();
     expect(errorSpy.mock.calls[0][0]).toBe('PDF extraction failed');
@@ -296,7 +314,9 @@ describe('LabsService (unit)', () => {
     await expect(service.uploadLabPdf(file)).rejects.toThrow(
       InternalServerErrorException,
     );
-    await expect(service.uploadLabPdf(file)).rejects.toThrow('Failed to process PDF');
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      'Failed to process PDF',
+    );
 
     expect(errorSpy).toHaveBeenCalled();
     expect(errorSpy.mock.calls[0][0]).toBe('PDF extraction failed');
@@ -323,7 +343,9 @@ describe('LabsService (unit)', () => {
     await expect(service.uploadLabPdf(file)).rejects.toThrow(
       InternalServerErrorException,
     );
-    await expect(service.uploadLabPdf(file)).rejects.toThrow('Failed to process PDF');
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      'Failed to process PDF',
+    );
 
     expect(errorSpy).toHaveBeenCalled();
     expect(errorSpy.mock.calls[0][0]).toBe('PDF extraction failed');

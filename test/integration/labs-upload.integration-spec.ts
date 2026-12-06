@@ -1,22 +1,11 @@
-import {
-  InternalServerErrorException,
-  Logger,
-} from '@nestjs/common';
+import { InternalServerErrorException, Logger } from '@nestjs/common';
 import { createCanvas } from '@napi-rs/canvas';
 import { existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  LABS_UPLOAD_MIME_TYPE,
-} from '../../src/health/labs/labs.constants';
+import { LABS_UPLOAD_MIME_TYPE } from '../../src/health/labs/labs.constants';
 import { LabsService } from '../../src/health/labs/labs.service';
 import * as ocrModule from '../../src/health/labs/extraction/extraction.ocr';
 
@@ -74,7 +63,9 @@ function buildPdf(objects: PdfObject[]): Buffer {
     chunks.push(objectHeader, object.body, objectFooter);
 
     runningOffset +=
-      objectHeader.byteLength + object.body.byteLength + objectFooter.byteLength;
+      objectHeader.byteLength +
+      object.body.byteLength +
+      objectFooter.byteLength;
   }
 
   const xrefOffset = runningOffset;
@@ -162,7 +153,11 @@ function buildDigitalLabPdf(pages: string[][]): Buffer {
   return buildPdf(objects);
 }
 
-function buildImagePdf(imageData: Uint8Array, width: number, height: number): Buffer {
+function buildImagePdf(
+  imageData: Uint8Array,
+  width: number,
+  height: number,
+): Buffer {
   const imageStream = Buffer.from(imageData);
   const imageObjectBody = Buffer.concat([
     Buffer.from(
@@ -301,10 +296,7 @@ describe('Labs PDF processing (integration)', () => {
         'TSH 1.90 mIU/L Ref 0.40 - 4.50',
         'Vitamin D 20 ng/mL',
       ],
-      [
-        'TPO Ab 28 IU/mL Ref 0 - 34',
-        'TSI 145 % Ref 0 - 140',
-      ],
+      ['TPO Ab 28 IU/mL Ref 0 - 34', 'TSI 145 % Ref 0 - 140'],
     ]);
 
     const response = await service.uploadLabPdf(
@@ -384,7 +376,9 @@ describe('Labs PDF processing (integration)', () => {
         tokens: [],
       });
 
-    const response = await service.uploadLabPdf(makeUploadFile(pdf, 'scan.pdf'));
+    const response = await service.uploadLabPdf(
+      makeUploadFile(pdf, 'scan.pdf'),
+    );
 
     expect(ocrSpy).toHaveBeenCalledTimes(1);
     expect(ocrSpy.mock.calls[0][0]).toBeInstanceOf(Buffer);
@@ -422,11 +416,14 @@ describe('Labs PDF processing (integration)', () => {
   });
 
   it('maps corrupted PDF content to InternalServerErrorException', async () => {
-    const corrupted = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>', 'utf8');
-
-    await expect(service.uploadLabPdf(makeUploadFile(corrupted))).rejects.toThrow(
-      InternalServerErrorException,
+    const corrupted = Buffer.from(
+      '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>',
+      'utf8',
     );
+
+    await expect(
+      service.uploadLabPdf(makeUploadFile(corrupted)),
+    ).rejects.toThrow(InternalServerErrorException);
   });
 
   it('propagates OCR component failures as InternalServerErrorException', async () => {

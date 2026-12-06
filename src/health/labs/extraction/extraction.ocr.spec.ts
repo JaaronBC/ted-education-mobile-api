@@ -1,17 +1,13 @@
 import { BadRequestException, Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const {
-  getDocumentMock,
-  createCanvasMock,
-  createWorkerMock,
-  sharpMock,
-} = vi.hoisted(() => ({
-  getDocumentMock: vi.fn(),
-  createCanvasMock: vi.fn(),
-  createWorkerMock: vi.fn(),
-  sharpMock: vi.fn(),
-}));
+const { getDocumentMock, createCanvasMock, createWorkerMock, sharpMock } =
+  vi.hoisted(() => ({
+    getDocumentMock: vi.fn(),
+    createCanvasMock: vi.fn(),
+    createWorkerMock: vi.fn(),
+    sharpMock: vi.fn(),
+  }));
 
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
   getDocument: getDocumentMock,
@@ -68,7 +64,9 @@ function makeLogger(): Logger {
   } as unknown as Logger;
 }
 
-function makeCanvas(encoded: Uint8Array = Uint8Array.from([1, 2, 3])): MockCanvas {
+function makeCanvas(
+  encoded: Uint8Array = Uint8Array.from([1, 2, 3]),
+): MockCanvas {
   return {
     width: 0,
     height: 0,

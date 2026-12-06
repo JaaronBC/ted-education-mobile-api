@@ -1,15 +1,6 @@
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const {
-  getDocumentMock,
-  createCanvasMock,
-} = vi.hoisted(() => ({
+const { getDocumentMock, createCanvasMock } = vi.hoisted(() => ({
   getDocumentMock: vi.fn(),
   createCanvasMock: vi.fn(),
 }));
@@ -108,7 +99,12 @@ describe('extraction.digital', () => {
 
   it('extracts and reconstructs text and tokens from a single page in reading order', async () => {
     const page = makePage([
-      { str: '  Beta  ', transform: [1, 0, 0, 1, 20, 50], width: 10, height: 5 },
+      {
+        str: '  Beta  ',
+        transform: [1, 0, 0, 1, 20, 50],
+        width: 10,
+        height: 5,
+      },
       { str: 'Alpha', transform: [1, 0, 0, 1, 5, 50], width: 10, height: 5 },
       { str: 'Gamma', transform: [1, 0, 0, 1, 5, 30], width: 10, height: 5 },
       { str: '   ', transform: [1, 0, 0, 1, 0, 0] },
@@ -278,9 +274,9 @@ describe('extraction.digital', () => {
 
     mockPdfDocument(pdf);
 
-    await expect(extractPdfDocumentDigital(Buffer.from('bad-page'))).rejects.toThrow(
-      'page-failed',
-    );
+    await expect(
+      extractPdfDocumentDigital(Buffer.from('bad-page')),
+    ).rejects.toThrow('page-failed');
 
     expect(firstPage.cleanup).toHaveBeenCalledTimes(1);
     expect(pdf.cleanup).toHaveBeenCalledTimes(1);
@@ -301,9 +297,9 @@ describe('extraction.digital', () => {
 
     mockPdfDocument(pdf);
 
-    await expect(extractPdfDocumentDigital(Buffer.from('bad-text'))).rejects.toThrow(
-      'text-failed',
-    );
+    await expect(
+      extractPdfDocumentDigital(Buffer.from('bad-text')),
+    ).rejects.toThrow('text-failed');
 
     expect(pdf.cleanup).toHaveBeenCalledTimes(1);
   });
