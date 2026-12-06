@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
+import { InvalidPDFException } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { LabUploadResponseDto } from './dto/lab-upload-response.dto';
 import { parseLabReportDocument } from './parsing/parsing.lab';
 import type { ExtractedLabDocument } from './types/types.documents';
@@ -42,9 +44,21 @@ export class LabsService {
         measurements: parsed.measurements,
       };
     } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+
+      if (this.isMalformedPdfError(error)) {
+        throw new BadRequestException('Invalid PDF file');
+      }
+
       this.logger.error('PDF extraction failed', error as Error);
       throw new InternalServerErrorException('Failed to process PDF');
     }
+  }
+
+  private isMalformedPdfError(error: unknown): boolean {
+    return error instanceof InvalidPDFException;
   }
 
   private async extractPdfDocument(

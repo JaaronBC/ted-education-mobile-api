@@ -31,6 +31,14 @@ export function reconstructRowsFromTokens(
     return [];
   }
 
+  const tokenHeightsByPage = new Map<number, number[]>();
+  for (const token of cleanTokens) {
+    const heights = tokenHeightsByPage.get(token.page) ?? [];
+    heights.push(token.bbox.height);
+    tokenHeightsByPage.set(token.page, heights);
+  }
+
+  const pageMedianHeightByPage = new Map<number, number>();
   const rowsByPage = new Map<number, Array<Array<LabDocumentToken>>>();
 
   for (const token of cleanTokens) {
@@ -48,6 +56,21 @@ export function reconstructRowsFromTokens(
       if (Math.abs(rowCenterY - centerY) <= rowTolerance) {
         targetRow = row;
         break;
+      }
+    }
+
+    if (!targetRow) {
+      if (isPunctuationToken(token.text)) {
+        const pageTokenHeights = tokenHeightsByPage.get(token.page) as number[];
+
+        const pageMedianHeight =
+          pageMedianHeightByPage.get(token.page) ?? median(pageTokenHeights);
+
+        if (!pageMedianHeightByPage.has(token.page)) {
+          pageMedianHeightByPage.set(token.page, pageMedianHeight);
+        }
+
+        targetRow = findBestOverlappingRow(token, rowGroups, pageMedianHeight);
       }
     }
 
@@ -122,4 +145,104 @@ export function reconstructRowsFromTokens(
 
 function average(values: number[]): number {
   return values.reduce((total, value) => total + value, 0) / values.length;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((left, right) => left - right);
+  const midpoint = Math.floor(sorted.length / 2);
+
+  if (sorted.length % 2 === 0) {
+    return (sorted[midpoint - 1] + sorted[midpoint]) / 2;
+  }
+
+  return sorted[midpoint];
+}
+
+function isPunctuationToken(text: string): boolean {
+  const compact = text.replace(/\s+/g, '');
+  return compact.length > 0 && !/[\p{L}\p{N}]/u.test(compact);
+}
+
+function findBestOverlappingRow(
+  token: LabDocumentToken,
+  rowGroups: Array<Array<LabDocumentToken>>,
+  pageMedianHeight: number,
+): Array<LabDocumentToken> | undefined {
+  if (rowGroups.length === 0) {
+    return undefined;
+  }
+
+  if (token.bbox.height > pageMedianHeight * 0.35) {
+    return undefined;
+  }
+
+  const tokenTop = token.bbox.y;
+  const tokenBottom = token.bbox.y + token.bbox.height;
+  const tokenCenterY = token.bbox.y + token.bbox.height / 2;
+  const tokenCenterX = token.bbox.x + token.bbox.width / 2;
+
+  const scoredRows: Array<{ row: Array<LabDocumentToken>; score: number }> = [];
+
+  for (const row of rowGroups) {
+    const rowTop = Math.min(...row.map((entry) => entry.bbox.y));
+    const rowBottom = Math.max(
+      ...row.map((entry) => entry.bbox.y + entry.bbox.height),
+    );
+    const rowLeft = Math.min(...row.map((entry) => entry.bbox.x));
+    const rowRight = Math.max(
+      ...row.map((entry) => entry.bbox.x + entry.bbox.width),
+    );
+    const rowMedianHeight = median(row.map((entry) => entry.bbox.height));
+    const rowCenterY = average(
+      row.map((entry) => entry.bbox.y + entry.bbox.height / 2),
+    );
+
+    const overlap = Math.max(
+      0,
+      Math.min(tokenBottom, rowBottom) - Math.max(tokenTop, rowTop),
+    );
+    const overlapByToken = overlap / Math.max(1, token.bbox.height);
+    const overlapByRow = overlap / Math.max(1, rowMedianHeight);
+
+    if (overlapByToken < 0.5 && overlapByRow < 0.2) {
+      continue;
+    }
+
+    const yDeltaNorm =
+      Math.abs(tokenCenterY - rowCenterY) /
+      Math.max(1, Math.max(rowMedianHeight, pageMedianHeight));
+
+    const rowWidth = Math.max(1, rowRight - rowLeft);
+    const xDistance =
+      tokenCenterX >= rowLeft && tokenCenterX <= rowRight
+        ? 0
+        : Math.min(
+            Math.abs(tokenCenterX - rowLeft),
+            Math.abs(tokenCenterX - rowRight),
+          );
+    const xDistanceNorm = xDistance / rowWidth;
+
+    const score =
+      overlapByToken * 2 + overlapByRow - yDeltaNorm - xDistanceNorm * 0.5;
+
+    scoredRows.push({ row, score });
+  }
+
+  if (scoredRows.length === 0) {
+    return undefined;
+  }
+
+  scoredRows.sort((left, right) => right.score - left.score);
+
+  const best = scoredRows[0];
+  if (best.score < 0.75) {
+    return undefined;
+  }
+
+  const nextBest = scoredRows[1];
+  if (nextBest && best.score - nextBest.score < 0.2) {
+    return undefined;
+  }
+
+  return best.row;
 }

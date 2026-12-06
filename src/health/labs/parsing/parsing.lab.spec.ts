@@ -124,6 +124,14 @@ describe('parsing.lab', () => {
     });
   });
 
+  it('keeps TSH value but omits unsupported OCR-like unit spelling', () => {
+    const report = parseLabReportText('TSH 2.10 ulU/mL');
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+    });
+  });
+
   it('handles ambiguous OCR-like values when a reliable range exists', () => {
     const report = parseLabReportText('Free T4 O.8 ng/dL reference 0.8-1.8');
 
@@ -391,16 +399,292 @@ describe('parsing.lab', () => {
     });
   });
 
+  it('rejects numeric range continuation across page boundaries and preserves value/unit', () => {
+    const report = parseLabReportDocument({
+      tokens: [
+        makeToken({ text: 'TSH', page: 1, x: 10, y: 10 }),
+        makeToken({ text: '2.10', page: 1, x: 34, y: 10 }),
+        makeToken({ text: 'uIU/mL', page: 1, x: 62, y: 10 }),
+        makeToken({ text: 'Reference', page: 1, x: 104, y: 10 }),
+        makeToken({ text: 'Range', page: 1, x: 150, y: 10 }),
+        makeToken({ text: '0.40', page: 2, x: 10, y: 10 }),
+        makeToken({ text: '-', page: 2, x: 30, y: 10, width: 4, height: 8 }),
+        makeToken({ text: '4.50', page: 2, x: 38, y: 10 }),
+      ],
+      fallbackText: '',
+    });
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'uIU/mL',
+    });
+  });
+
+  it('rejects measurement value continuation across page boundaries', () => {
+    const report = parseLabReportDocument({
+      tokens: [
+        makeToken({ text: 'Free', page: 1, x: 10, y: 10 }),
+        makeToken({ text: 'T4', page: 1, x: 36, y: 10 }),
+        makeToken({ text: '1.10', page: 2, x: 10, y: 10 }),
+        makeToken({ text: 'ng/dL', page: 2, x: 40, y: 10 }),
+      ],
+      fallbackText: '',
+    });
+
+    expect(report.measurements.freeT4).toBeNull();
+  });
+
   it('preserves alias-priority value extraction when continuation text is combined', () => {
     const report = parseLabReportText(
-      [
-        'Free Thyroxine 2026 (FT4) Reference Range',
-        '1.2 ng/dL 0.8-1.8',
-      ].join('\n'),
+      ['Free Thyroxine 2026 (FT4) Reference Range', '1.2 ng/dL 0.8-1.8'].join(
+        '\n',
+      ),
     );
 
     expect(report.measurements.freeT4).toEqual({
       value: 1.2,
+      unit: 'ng/dL',
+      referenceRange: { low: 0.8, high: 1.8 },
+    });
+  });
+
+  it('associates explicit adjacent reference rows when alias and value are valid', () => {
+    const report = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Ref 0.40 - 4.50'].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+      referenceRange: { low: 0.4, high: 4.5 },
+    });
+  });
+
+  it('supports explicit reference continuation label variants', () => {
+    const refInline = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Ref 0.40 - 4.50'].join('\n'),
+    );
+    const refColon = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Ref: 0.40 - 4.50'].join('\n'),
+    );
+    const referenceColon = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Reference: 0.40 - 4.50'].join('\n'),
+    );
+    const referenceRange = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Reference Range: 0.40 - 4.50'].join('\n'),
+    );
+    const refUpperBound = parseLabReportText(
+      ['TRAb 1.10 IU/L', 'Ref < 1.75'].join('\n'),
+    );
+
+    expect(refInline.measurements.tsh?.referenceRange).toEqual({
+      low: 0.4,
+      high: 4.5,
+    });
+    expect(refColon.measurements.tsh?.referenceRange).toEqual({
+      low: 0.4,
+      high: 4.5,
+    });
+    expect(referenceColon.measurements.tsh?.referenceRange).toEqual({
+      low: 0.4,
+      high: 4.5,
+    });
+    expect(referenceRange.measurements.tsh?.referenceRange).toEqual({
+      low: 0.4,
+      high: 4.5,
+    });
+    expect(refUpperBound.measurements.trab?.referenceRange).toEqual({
+      high: 1.75,
+    });
+  });
+
+  it('rejects narrative and heading reference rows as explicit continuations', () => {
+    const narrative = parseLabReportText(
+      [
+        'TSH 2.10 mIU/L',
+        'For reference only, population interval 0.40 - 4.50',
+      ].join('\n'),
+    );
+    const heading = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Reference Table', '0.40 - 4.50'].join('\n'),
+    );
+
+    expect(narrative.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+    });
+    expect(heading.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+    });
+  });
+
+  it('associates multiple independent measurement/reference pairs', () => {
+    const report = parseLabReportText(
+      [
+        'TSH 2.10 mIU/L',
+        'Ref 0.40 - 4.50',
+        'Free T4 1.10 ng/dL',
+        'Ref 0.80 - 1.80',
+      ].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+      referenceRange: { low: 0.4, high: 4.5 },
+    });
+    expect(report.measurements.freeT4).toEqual({
+      value: 1.1,
+      unit: 'ng/dL',
+      referenceRange: { low: 0.8, high: 1.8 },
+    });
+  });
+
+  it('rejects explicit reference association when a plausible competing prior measurement exists', () => {
+    const report = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Free T4 1.10 ng/dL', 'Ref 0.40 - 4.50'].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+    });
+    expect(report.measurements.freeT4).toEqual({
+      value: 1.1,
+      unit: 'ng/dL',
+    });
+  });
+
+  it('rejects explicit reference association when next row has conflicting measurement alias', () => {
+    const report = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Ref Free T4 0.40 - 4.50'].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+    });
+  });
+
+  it('rejects explicit reference association when the reference row is parseable but includes a measurement alias', () => {
+    const report = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Ref: 0.40 - 4.50 TSH'].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+    });
+  });
+
+  it('rejects explicit reference association when continuation row contains multiple ranges', () => {
+    const report = parseLabReportText(
+      ['TSH 2.10 mIU/L', 'Ref 0.40 - 4.50 and 0.50 - 5.00'].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+    });
+  });
+
+  it('rejects explicit reference association when current line has no valid numeric value', () => {
+    const report = parseLabReportText(
+      ['TSH -2.1 mIU/L', 'Ref 0.40 - 4.50'].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      unit: 'mIU/L',
+    });
+  });
+
+  it('rejects explicit reference association across page boundaries', () => {
+    const report = parseLabReportDocument({
+      tokens: [
+        makeToken({ text: 'TSH', page: 1, x: 10, y: 10 }),
+        makeToken({ text: '2.10', page: 1, x: 36, y: 10 }),
+        makeToken({ text: 'mIU/L', page: 1, x: 66, y: 10 }),
+        makeToken({ text: 'Ref', page: 2, x: 10, y: 10 }),
+        makeToken({ text: '0.40', page: 2, x: 30, y: 10 }),
+        makeToken({ text: '-', page: 2, x: 48, y: 10, width: 4, height: 8 }),
+        makeToken({ text: '4.50', page: 2, x: 56, y: 10 }),
+      ],
+      fallbackText: '',
+    });
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+    });
+  });
+
+  it('allows explicit continuation when previous line is on a different page', () => {
+    const report = parseLabReportDocument({
+      tokens: [
+        makeToken({ text: 'TSH', page: 1, x: 10, y: 10 }),
+        makeToken({ text: '2.10', page: 1, x: 36, y: 10 }),
+        makeToken({ text: 'mIU/L', page: 1, x: 66, y: 10 }),
+        makeToken({ text: 'Free', page: 2, x: 10, y: 10 }),
+        makeToken({ text: 'T4', page: 2, x: 34, y: 10 }),
+        makeToken({ text: '1.10', page: 2, x: 56, y: 10 }),
+        makeToken({ text: 'ng/dL', page: 2, x: 84, y: 10 }),
+        makeToken({ text: 'Ref', page: 2, x: 10, y: 28 }),
+        makeToken({ text: '0.80', page: 2, x: 30, y: 28 }),
+        makeToken({ text: '-', page: 2, x: 48, y: 28, width: 4, height: 8 }),
+        makeToken({ text: '1.80', page: 2, x: 56, y: 28 }),
+      ],
+      fallbackText: '',
+    });
+
+    expect(report.measurements.freeT4).toEqual({
+      value: 1.1,
+      unit: 'ng/dL',
+      referenceRange: { low: 0.8, high: 1.8 },
+    });
+  });
+
+  it('allows explicit continuation when prior measurement already has its own range', () => {
+    const report = parseLabReportText(
+      [
+        'TSH 2.10 mIU/L Ref 0.40 - 4.50',
+        'Free T4 1.10 ng/dL',
+        'Ref 0.80 - 1.80',
+      ].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+      referenceRange: { low: 0.4, high: 4.5 },
+    });
+    expect(report.measurements.freeT4).toEqual({
+      value: 1.1,
+      unit: 'ng/dL',
+      referenceRange: { low: 0.8, high: 1.8 },
+    });
+  });
+
+  it('rejects explicit continuation when current line already has a reference range', () => {
+    const report = parseLabReportText(
+      ['TSH 2.10 mIU/L Ref 0.40 - 4.50', 'Ref: 0.50 - 5.00'].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+      referenceRange: { low: 0.4, high: 4.5 },
+    });
+  });
+
+  it('allows explicit continuation when prior measurement value is ambiguous', () => {
+    const report = parseLabReportText(
+      ['TSH O.8 mIU/L', 'Free T4 1.10 ng/dL', 'Ref 0.80 - 1.80'].join('\n'),
+    );
+
+    expect(report.measurements.tsh).toBeNull();
+    expect(report.measurements.freeT4).toEqual({
+      value: 1.1,
       unit: 'ng/dL',
       referenceRange: { low: 0.8, high: 1.8 },
     });

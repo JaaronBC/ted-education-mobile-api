@@ -390,32 +390,37 @@ describe('Labs PDF processing (integration)', () => {
     });
   });
 
-  const runRealOcr = hasLocalDeterministicOcrLanguageData() ? it : it.skip;
+  it('runs real OCR extraction on scanned synthetic PDFs when local eng resources are already present', async () => {
+    expect(hasLocalDeterministicOcrLanguageData()).toBe(true);
 
-  runRealOcr(
-    'runs real OCR extraction on scanned synthetic PDFs when local eng resources are already present',
-    async () => {
-      const pdf = await buildScannedLabPdf('TSH 2.10 uIU/mL');
+    const pdf = await buildScannedLabPdf('TSH 2.10 mIU/L');
 
-      const response = await service.uploadLabPdf(
-        makeUploadFile(pdf, 'scan-real-ocr.pdf'),
-      );
+    const response = await service.uploadLabPdf(
+      makeUploadFile(pdf, 'scan-real-ocr.pdf'),
+    );
 
-      expect(response.measurements.tsh).not.toBeNull();
-      expect(response.measurements.tsh?.value).toBeGreaterThan(0);
-      expect(response.measurements.tsh?.unit).toMatch(/uIU\/mL|mIU\/L/i);
-    },
-  );
+    expect(response.collectedAt).toBe('2026-02-20');
+    expect(response.measurements.tsh).toEqual({
+      value: 2.1,
+      unit: 'mIU/L',
+      referenceRange: { low: 0.4, high: 4.5 },
+    });
+    expect(response.measurements.freeT4).toBeNull();
+    expect(response.measurements.freeT3).toBeNull();
+    expect(response.measurements.trab).toBeNull();
+    expect(response.measurements.tsi).toBeNull();
+    expect(response.measurements.tpo).toBeNull();
+    expect(response.measurements.selenium).toBeNull();
+  });
 
-  it('maps empty PDF content to InternalServerErrorException', async () => {
+  it('maps empty PDF content to BadRequestException', async () => {
     const file = makeUploadFile(Buffer.alloc(0), 'empty.pdf');
     const rejection = expect(service.uploadLabPdf(file)).rejects;
 
-    await rejection.toThrow(InternalServerErrorException);
-    await rejection.toThrow('Failed to process PDF');
+    await rejection.toThrow('Invalid PDF file');
   });
 
-  it('maps corrupted PDF content to InternalServerErrorException', async () => {
+  it('maps corrupted PDF content to BadRequestException', async () => {
     const corrupted = Buffer.from(
       '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>',
       'utf8',
@@ -423,7 +428,7 @@ describe('Labs PDF processing (integration)', () => {
 
     await expect(
       service.uploadLabPdf(makeUploadFile(corrupted)),
-    ).rejects.toThrow(InternalServerErrorException);
+    ).rejects.toThrow('Invalid PDF file');
   });
 
   it('propagates OCR component failures as InternalServerErrorException', async () => {

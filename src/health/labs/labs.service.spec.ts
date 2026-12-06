@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  HttpException,
   InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { InvalidPDFException } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { LABS_MAX_PDF_BYTES, LABS_UPLOAD_MIME_TYPE } from './labs.constants';
 
 const {
@@ -294,6 +296,46 @@ describe('LabsService (unit)', () => {
     expect(errorSpy.mock.calls[0][1]).toBe(extractionError);
     expect(String(errorSpy.mock.calls[0][0])).not.toContain('fake-pdf-bytes');
     expect(extractPdfDocumentWithOcrMock).not.toHaveBeenCalled();
+    expect(parseLabReportDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it('classifies malformed PDF.js extraction failures as BadRequestException', async () => {
+    const file = makeFile();
+    extractPdfDocumentDigitalMock.mockRejectedValue(
+      new InvalidPDFException('Invalid PDF structure.'),
+    );
+
+    const errorSpy = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.uploadLabPdf(file)).rejects.toThrow(
+      'Invalid PDF file',
+    );
+
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(parseLabReportDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves HttpException propagation from extraction path', async () => {
+    const file = makeFile();
+    extractPdfDocumentDigitalMock.mockRejectedValue(
+      new BadRequestException('OCR page limit exceeded'),
+    );
+
+    const errorSpy = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    const rejection = expect(service.uploadLabPdf(file)).rejects;
+    await rejection.toBeInstanceOf(HttpException);
+    await rejection.toThrow(BadRequestException);
+    await rejection.toThrow('OCR page limit exceeded');
+
+    expect(errorSpy).not.toHaveBeenCalled();
     expect(parseLabReportDocumentMock).not.toHaveBeenCalled();
   });
 

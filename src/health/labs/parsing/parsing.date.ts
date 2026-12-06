@@ -244,9 +244,11 @@ function getSingleDate(uniqueDates: Set<string>): string | null {
 
 function monthNameToNumber(value: string): number {
   const normalized = value.toLowerCase();
-  return MONTH_NAME_GROUPS.findIndex((monthTokens) =>
-    monthTokens.includes(normalized),
-  ) + 1;
+  return (
+    MONTH_NAME_GROUPS.findIndex((monthTokens) =>
+      monthTokens.includes(normalized),
+    ) + 1
+  );
 }
 
 function normalizeDateParts(

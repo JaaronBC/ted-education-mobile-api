@@ -2,10 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import {
-  ThrottlerGuard,
-  ThrottlerModule,
-} from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
 import {
   afterAll,
@@ -61,7 +58,9 @@ function buildPdf(objects: PdfObject[]): Buffer {
     chunks.push(objectHeader, object.body, objectFooter);
 
     runningOffset +=
-      objectHeader.byteLength + object.body.byteLength + objectFooter.byteLength;
+      objectHeader.byteLength +
+      object.body.byteLength +
+      objectFooter.byteLength;
   }
 
   const xrefOffset = runningOffset;
@@ -299,7 +298,9 @@ describe('Labs Upload (e2e)', () => {
 
     expect(response.body.error.code).toBe('BAD_REQUEST');
     expect(response.body.error.message).toBe('The request is invalid.');
-    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
+    expect(response.body.error.requestId).toBe(
+      response.headers['x-request-id'],
+    );
     expect(digitalSpy).not.toHaveBeenCalled();
     expect(ocrSpy).not.toHaveBeenCalled();
   });
@@ -344,7 +345,7 @@ describe('Labs Upload (e2e)', () => {
     expect(ocrSpy).not.toHaveBeenCalled();
   });
 
-  it('returns HTTP 500 for empty PDF content and does not expose internals', async () => {
+  it('returns HTTP 400 for empty PDF content and does not expose internals', async () => {
     const digitalSpy = vi.spyOn(digitalModule, 'extractPdfDocumentDigital');
     const ocrSpy = vi.spyOn(ocrModule, 'extractPdfDocumentWithOcr');
 
@@ -358,7 +359,9 @@ describe('Labs Upload (e2e)', () => {
 
     expect(response.body.error.code).toBe('BAD_REQUEST');
     expect(response.body.error.message).toBe('The request is invalid.');
-    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
+    expect(response.body.error.requestId).toBe(
+      response.headers['x-request-id'],
+    );
     expect(digitalSpy).not.toHaveBeenCalled();
     expect(ocrSpy).not.toHaveBeenCalled();
 
@@ -387,17 +390,17 @@ describe('Labs Upload (e2e)', () => {
     expect(ocrSpy).not.toHaveBeenCalled();
   });
 
-  it('returns HTTP 500 for corrupted PDF content and keeps client response safe', async () => {
+  it('returns HTTP 400 for corrupted PDF content and keeps client response safe', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/health/labs/upload')
       .attach(LABS_UPLOAD_FILE_FIELD, buildCorruptedPdfBuffer(), {
         filename: 'corrupted.pdf',
         contentType: 'application/pdf',
       })
-      .expect(500);
+      .expect(400);
 
-    expect(response.body.error.code).toBe('INTERNAL_SERVER_ERROR');
-    expect(response.body.error.message).toBe('An internal error occurred.');
+    expect(response.body.error.code).toBe('BAD_REQUEST');
+    expect(response.body.error.message).toBe('The request is invalid.');
 
     const serialized = JSON.stringify(response.body);
     expect(serialized).not.toContain('Invalid PDF structure');
@@ -474,8 +477,12 @@ describe('Labs Upload Rate Limiting (e2e)', () => {
 
     expect(response.body.error.status).toBe(429);
     expect(response.body.error.code).toBe('HTTP_ERROR');
-    expect(response.body.error.message).toBe('The request could not be completed.');
-    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
+    expect(response.body.error.message).toBe(
+      'The request could not be completed.',
+    );
+    expect(response.body.error.requestId).toBe(
+      response.headers['x-request-id'],
+    );
     expect(response.headers['retry-after']).toBeDefined();
   });
 });

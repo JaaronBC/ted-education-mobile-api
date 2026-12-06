@@ -17,10 +17,12 @@ import type {
   ParsedLabReport,
   ParsedMeasurement,
 } from '../types/types.measurements';
+import type { ReferenceRangeCandidate } from './parsing.reference-range';
 
 type ParsedLine = {
   text: string;
   normalized: string;
+  page?: number;
 };
 
 type CandidateContext = {
@@ -51,14 +53,21 @@ const SCORE_WEIGHTS = {
   resultKeyword: 1,
 } as const;
 
+const ALL_MEASUREMENT_ALIASES = LAB_MEASUREMENT_DEFINITIONS.flatMap(
+  (definition) => definition.aliases,
+);
+
 // Parses a structured lab document into a parsed lab report, extracting measurements, reference ranges, and collection date.
 export function parseLabReportDocument(
   document: StructuredLabDocument,
 ): ParsedLabReport {
   const rows = reconstructRowsFromTokens(document.tokens);
   const lineSource = rows
-    .map((row) => row.text)
-    .filter((line) => line.length > 0);
+    .map((row) => ({
+      text: row.text,
+      page: row.page,
+    }))
+    .filter((line) => line.text.length > 0);
 
   if (lineSource.length > 0) {
     return parseLabReportLines(lineSource);
@@ -68,18 +77,29 @@ export function parseLabReportDocument(
 }
 
 export function parseLabReportText(text: string): ParsedLabReport {
-  return parseLabReportLines(text.replace(/\r\n?/g, '\n').split('\n'));
+  return parseLabReportLines(
+    text
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => ({ text: line })),
+  );
 }
 
 // Main parsing workflow
-function parseLabReportLines(lines: string[]): ParsedLabReport {
+function parseLabReportLines(
+  lines: Array<{ text: string; page?: number }>,
+): ParsedLabReport {
   const sanitizedLines = lines
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+    .map((line) => ({
+      text: line.text.trim(),
+      page: line.page,
+    }))
+    .filter((line) => line.text.length > 0);
 
-  const parsedLines = sanitizedLines.map((text) => ({
-    text,
-    normalized: normalizeText(text),
+  const parsedLines = sanitizedLines.map((line) => ({
+    text: line.text,
+    normalized: normalizeText(line.text),
+    page: line.page,
   }));
 
   const measurements = createEmptyParsedMeasurements();
@@ -101,7 +121,7 @@ function parseLabReportLines(lines: string[]): ParsedLabReport {
   }
 
   return {
-    collectedAt: parseCollectedAt(sanitizedLines),
+    collectedAt: parseCollectedAt(sanitizedLines.map((line) => line.text)),
     measurements,
   };
 }
@@ -126,11 +146,23 @@ function findMeasurementCandidates(
 
     const nextLine =
       index + 1 < parsedLines.length ? parsedLines[index + 1] : undefined;
+    const previousLine = index > 0 ? parsedLines[index - 1] : undefined;
+    const lineRangeCandidates = collectReferenceRangeCandidates(line.text);
+    const hasAmbiguousLeadingValue = hasAmbiguousValue(line.text, aliasMatch);
+    const parsedValue = hasAmbiguousLeadingValue
+      ? null
+      : parseMeasurementValue(line.text, aliasMatch, lineRangeCandidates);
+    const hasValidValue = parsedValue !== null;
 
     const shouldCombineWithNext =
       nextLine !== undefined &&
-      (isRangeContinuationLine(line.text, nextLine.text) ||
-        isValueContinuationLine(line.text, nextLine.text));
+      line.page === nextLine.page &&
+      (isRangeContinuationLine(line, nextLine, {
+        previousLine,
+        hasValidValue,
+        lineRangeCandidates,
+      }) ||
+        isValueContinuationLine(line, nextLine));
 
     candidates.push({
       line,
@@ -150,28 +182,108 @@ function isExcludedNarrativeLine(normalized: string): boolean {
   );
 }
 
-function isRangeContinuationLine(line: string, nextLine: string): boolean {
-  const normalizedLine = normalizeText(line);
-  const normalizedNext = normalizeText(nextLine);
+function isRangeContinuationLine(
+  line: ParsedLine,
+  nextLine: ParsedLine,
+  context: {
+    previousLine?: ParsedLine;
+    hasValidValue: boolean;
+    lineRangeCandidates: ReferenceRangeCandidate[];
+  },
+): boolean {
+  const normalizedLine = line.normalized;
+  const normalizedNext = nextLine.normalized;
 
-  if (!/^\d/.test(normalizedNext)) {
+  if (/^\d/.test(normalizedNext)) {
+    return (
+      /(?:ref|reference)\s*range/.test(normalizedLine) ||
+      /-\s*$/.test(normalizedLine)
+    );
+  }
+
+  if (
+    !/^(?:ref|reference)(?:\s+range)?\s*:?\s*(?=[\d<>≤≥])/.test(
+      normalizedNext,
+    )
+  ) {
     return false;
   }
 
-  if (/(?:ref|reference)\s*range/.test(normalizedLine)) {
-    return true;
+  if (!context.hasValidValue) {
+    return false;
   }
 
-  // After normalization, hyphen/en dash/em dash continuations all end with '-'.
-  return /(?:-|\d+(?:\.\d+)?\s*-)\s*$/.test(normalizedLine);
+  if (context.lineRangeCandidates.length > 0) {
+    return false;
+  }
+
+  if (hasAnyMeasurementAlias(nextLine.text)) {
+    return false;
+  }
+
+  const nextRangeCandidates = collectReferenceRangeCandidates(nextLine.text);
+  if (nextRangeCandidates.length !== 1) {
+    return false;
+  }
+
+  if (hasPlausibleCompetingMeasurement(context.previousLine, line)) {
+    return false;
+  }
+
+  return true;
 }
 
-function isValueContinuationLine(line: string, nextLine: string): boolean {
-  if (/\d+\.\d+|\b\d{2,}\b/.test(line)) {
+function hasAnyMeasurementAlias(text: string): boolean {
+  return ALL_MEASUREMENT_ALIASES.some((alias) => alias.test(text));
+}
+
+function hasPlausibleCompetingMeasurement(
+  previousLine: ParsedLine | undefined,
+  currentLine: ParsedLine,
+): boolean {
+  if (!previousLine) {
     return false;
   }
 
-  return /^\d/.test(normalizeText(nextLine));
+  if (
+    typeof previousLine.page === 'number' &&
+    typeof currentLine.page === 'number' &&
+    previousLine.page !== currentLine.page
+  ) {
+    return false;
+  }
+
+  const previousAliasMatch = findAliasMatch(
+    previousLine.text,
+    ALL_MEASUREMENT_ALIASES,
+  );
+
+  if (!previousAliasMatch) {
+    return false;
+  }
+
+  const previousRangeCandidates = collectReferenceRangeCandidates(
+    previousLine.text,
+  );
+  if (previousRangeCandidates.length > 0) {
+    return false;
+  }
+
+  if (hasAmbiguousValue(previousLine.text, previousAliasMatch)) {
+    return false;
+  }
+
+  const previousValue = parseMeasurementValue(
+    previousLine.text,
+    previousAliasMatch,
+    previousRangeCandidates,
+  );
+
+  return previousValue !== null;
+}
+
+function isValueContinuationLine(line: ParsedLine, nextLine: ParsedLine): boolean {
+  return !/\d+\.\d+|\b\d{2,}\b/.test(line.text) && /^\d/.test(nextLine.normalized);
 }
 
 // Candidate interpretation
@@ -371,10 +483,7 @@ function hasAmbiguousValue(text: string, aliasMatch: AliasMatch): boolean {
 }
 
 // Finds the first match of any alias in the text and returns its index and matched string.
-function findAliasMatch(
-  text: string,
-  aliases: RegExp[],
-): AliasMatch | null {
+function findAliasMatch(text: string, aliases: RegExp[]): AliasMatch | null {
   for (const alias of aliases) {
     const match = alias.exec(text);
     if (match && typeof match.index === 'number') {
