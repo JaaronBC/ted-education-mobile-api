@@ -59,6 +59,11 @@ export function collectReferenceRangeCandidates(
   // Supports compact forms like "0.4-4.5", Unicode dash, and "to" phrasing.
   const twoSidedPattern = /(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/gi;
   for (const match of text.matchAll(twoSidedPattern)) {
+    const index = match.index;
+    if (index === undefined) {
+      continue;
+    }
+
     const low = Number(match[1]);
     const high = Number(match[2]);
     if (!Number.isFinite(low) || !Number.isFinite(high)) {
@@ -72,15 +77,19 @@ export function collectReferenceRangeCandidates(
     candidates.push({
       low,
       high,
-      index: match.index ?? 0,
-      end: (match.index ?? 0) + match[0].length,
+      index,
+      end: index + match[0].length,
       kind: 'two-sided',
     });
   }
 
   const upperPattern = /(?:<=|<|≤)\s*(\d+(?:\.\d+)?)/gi;
   for (const match of text.matchAll(upperPattern)) {
-    const index = match.index ?? 0;
+    const index = match.index;
+    if (index === undefined) {
+      continue;
+    }
+
     if (!hasReferenceCueBefore(text, index)) {
       continue;
     }
@@ -100,7 +109,11 @@ export function collectReferenceRangeCandidates(
 
   const lowerPattern = /(?:>=|>|≥)\s*(\d+(?:\.\d+)?)/gi;
   for (const match of text.matchAll(lowerPattern)) {
-    const index = match.index ?? 0;
+    const index = match.index;
+    if (index === undefined) {
+      continue;
+    }
+
     if (!hasReferenceCueBefore(text, index)) {
       continue;
     }

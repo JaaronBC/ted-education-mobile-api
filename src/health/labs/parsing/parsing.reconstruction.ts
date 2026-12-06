@@ -62,9 +62,11 @@ export function reconstructRowsFromTokens(
 
   const reconstructed: ReconstructedLabRow[] = [];
 
-  const pages = [...rowsByPage.keys()].sort((left, right) => left - right);
-  for (const page of pages) {
-    const rowGroups = rowsByPage.get(page) ?? [];
+  const pages = [...rowsByPage.entries()].sort(
+    ([left], [right]) => left - right,
+  );
+
+  for (const [page, rowGroups] of pages) {
     rowGroups.sort((left, right) => {
       const leftY = average(
         left.map((entry) => entry.bbox.y + entry.bbox.height / 2),
@@ -103,9 +105,7 @@ export function reconstructRowsFromTokens(
         previous = token;
       }
 
-      if (currentColumn.length > 0) {
-        columns.push(currentColumn.join(' ').trim());
-      }
+      columns.push(currentColumn.join(' ').trim());
 
       const text = columns.join(' ').replace(/\s+/g, ' ').trim();
       if (!text) {

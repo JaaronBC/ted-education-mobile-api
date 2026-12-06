@@ -109,7 +109,11 @@ function findDateLabelMatches(line: string): DateLabelMatch[] {
   const matches: DateLabelMatch[] = [];
 
   for (const match of line.matchAll(COLLECTION_LABEL_PATTERN)) {
-    const start = match.index ?? 0;
+    const start = match.index;
+    if (start === undefined) {
+      continue;
+    }
+
     matches.push({
       kind: 'collection',
       start,
@@ -118,7 +122,11 @@ function findDateLabelMatches(line: string): DateLabelMatch[] {
   }
 
   for (const match of line.matchAll(OTHER_DATE_LABEL_PATTERN)) {
-    const start = match.index ?? 0;
+    const start = match.index;
+    if (start === undefined) {
+      continue;
+    }
+
     matches.push({
       kind: 'other',
       start,
@@ -227,7 +235,8 @@ function getSingleDate(uniqueDates: Set<string>): string | null {
     return null;
   }
 
-  return uniqueDates.values().next().value ?? null;
+  const first = uniqueDates.values().next();
+  return first.done ? null : first.value;
 }
 
 function monthNameToNumber(value: string): number | null {
@@ -272,10 +281,6 @@ function normalizeDateParts(
     !Number.isInteger(month) ||
     !Number.isInteger(day)
   ) {
-    return null;
-  }
-
-  if (year < 1900 || year > 2100) {
     return null;
   }
 

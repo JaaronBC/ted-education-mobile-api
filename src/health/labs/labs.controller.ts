@@ -7,7 +7,6 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { SkipThrottle } from '@nestjs/throttler';
 import { LabsService } from './labs.service';
 import {
   LABS_MAX_PDF_BYTES,
@@ -21,7 +20,6 @@ export class LabsController {
   constructor(private readonly labsService: LabsService) {}
 
   @Post('upload')
-  @SkipThrottle({ default: process.env.NODE_ENV !== 'production' })
   @UseInterceptors(
     FileInterceptor(LABS_UPLOAD_FILE_FIELD, {
       limits: { fileSize: LABS_MAX_PDF_BYTES },

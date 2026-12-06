@@ -247,11 +247,41 @@ function isTotalHormoneRow(
   // because they are clinically distinct measurements with different units
   // and reference intervals in many lab systems.
   if (measurementId === 'freeT3') {
-    return /\btotal\s*t3\b/.test(normalized);
+    const hasFreeLabel = /\b(?:free\s*t3|t3\s*free)\b/.test(normalized);
+    const hasTotalLabel = /\b(?:total\s*t3|t3\s*total)\b/.test(normalized);
+    const hasContradictoryFreeTotalLabel =
+      /\b(?:free\s*t3|t3\s*free)\s*total\b|\btotal\s*(?:free\s*t3|t3\s*free)\b/.test(
+        normalized,
+      );
+
+    if (hasContradictoryFreeTotalLabel) {
+      return true;
+    }
+
+    if (!hasFreeLabel && hasTotalLabel) {
+      return true;
+    }
+
+    return false;
   }
 
   if (measurementId === 'freeT4') {
-    return /\btotal\s*t4\b/.test(normalized);
+    const hasFreeLabel = /\b(?:free\s*t4|t4\s*free)\b/.test(normalized);
+    const hasTotalLabel = /\b(?:total\s*t4|t4\s*total)\b/.test(normalized);
+    const hasContradictoryFreeTotalLabel =
+      /\b(?:free\s*t4|t4\s*free)\s*total\b|\btotal\s*(?:free\s*t4|t4\s*free)\b/.test(
+        normalized,
+      );
+
+    if (hasContradictoryFreeTotalLabel) {
+      return true;
+    }
+
+    if (!hasFreeLabel && hasTotalLabel) {
+      return true;
+    }
+
+    return false;
   }
 
   return false;
@@ -286,7 +316,11 @@ function parseMeasurementValue(
       continue;
     }
 
-    const indexWithinAfterAlias = match.index ?? 0;
+    const indexWithinAfterAlias = match.index;
+    if (indexWithinAfterAlias === undefined) {
+      continue;
+    }
+
     const index = afterAliasStart + indexWithinAfterAlias;
 
     const prefix = text.slice(Math.max(0, index - 1), index);
