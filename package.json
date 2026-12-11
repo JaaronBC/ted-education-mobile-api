@@ -73,6 +73,9 @@
     "vitest": "^5.0.4"
   },
   "overrides": {
+    "@nestjs/cli": {
+      "minimatch": "11.0.12"
+    },
     "@prisma/config@6.19.3": {
       "effect": ">3.22.0 <4.0.0",
       "deepmerge-ts": "^8.0.0"
